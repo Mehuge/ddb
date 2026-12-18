@@ -38,7 +38,7 @@
   "devDependencies": {
     "esbuild": "^0.28.2",
     "ora": "^6.0.1",
-    "rimraf": "^2.6.2",
+    "rimraf": "^6.1.5",
     "uglify-js": "^3.14.1"
   }
 }
