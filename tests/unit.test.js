@@ -238,6 +238,99 @@ describe('BackupLog.parse', () => {
     const entry = BackupLog.parse('garbage line here');
     assert.equal(entry.type, 'UNKNOWN');
   });
+
+  it('parses a STATUS line without stats JSON', () => {
+    const entry = BackupLog.parse('V2 STATUS OK');
+    assert.equal(entry.type, 'STATUS');
+    assert.equal(entry.status, 'OK');
+    assert.equal(entry.stats, undefined);
+  });
+
+  it('returns CORRUPT for truncated STATUS stats JSON', () => {
+    const line = 'V2 STATUS OK {"files":';
+    const entry = BackupLog.parse(line);
+    assert.equal(entry.type, 'CORRUPT');
+    assert.equal(entry.line, line);
+  });
+
+  it('returns CORRUPT for truncated F or D entries', () => {
+    const shortLine = 'F 1000:1000:644 2024-01-01T00:00:00.000Z';
+    const badJsonLine = 'F 1000:1000:644 2024-01-01T00:00:00.000Z 2024-01-01T00:00:00.000Z - 42 abc123 0 "src/trunc';
+    const nonStringPathLine = 'D 1000:1000:755 2024-01-01T00:00:00.000Z 2024-01-01T00:00:00.000Z - 0 - 0 123';
+    assert.deepEqual(BackupLog.parse(shortLine), { type: 'CORRUPT', line: shortLine });
+    assert.deepEqual(BackupLog.parse(badJsonLine), { type: 'CORRUPT', line: badJsonLine });
+    assert.deepEqual(BackupLog.parse(nonStringPathLine), { type: 'CORRUPT', line: nonStringPathLine });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// BackupLog.getLastBackup (truncated / incomplete logs)
+// ---------------------------------------------------------------------------
+describe('BackupLog.getLastBackup', () => {
+  const fsp = require('fs').promises;
+  const os = require('os');
+  const path = require('path');
+
+  it('skips a newer truncated backup without STATUS and returns the last complete backup', async () => {
+    const root = await fsp.mkdtemp(path.join(os.tmpdir(), 'ddb-log-test-'));
+    try {
+      const backupDir = path.join(root, 'backups');
+      await fsp.mkdir(backupDir, { recursive: true });
+      const olderTs = '20240801T120000000Z';
+      const newerTs = '20240802T120000000Z';
+
+      await fsp.writeFile(
+        path.join(backupDir, `myset.${olderTs}`),
+        [
+          'V2 type mode ctime mtime - size hash variant path',
+          'SOURCE /data',
+          'F 1000:1000:644 2024-08-01T12:00:00.000Z 2024-08-01T12:00:00.000Z - 10 hash1 0 "ok.txt"',
+          'V2 STATUS OK {"files":1,"bytes":10}',
+        ].join('\n') + '\n'
+      );
+      await fsp.writeFile(
+        path.join(backupDir, `myset.${newerTs}`),
+        [
+          'V2 type mode ctime mtime - size hash variant path',
+          'SOURCE /data',
+          'F 1000:1000:644 2024-08-02T12:00:00.000Z 2024-08-02T12:00:00.000Z - 20 hash2 0 "partial',
+        ].join('\n')
+      );
+
+      const log = new BackupLog({ root, setname: 'myset' });
+      const last = await log.getLastBackup();
+      assert.equal(last.time.toISOString(), '2024-08-01T12:00:00.000Z');
+      assert.ok(last.F[path.join('/data', 'ok.txt')]);
+    } finally {
+      await fsp.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('does not throw when the only backup log is truncated and missing STATUS', async () => {
+    const root = await fsp.mkdtemp(path.join(os.tmpdir(), 'ddb-log-test-'));
+    try {
+      const backupDir = path.join(root, 'backups');
+      await fsp.mkdir(backupDir, { recursive: true });
+      const ts = '20240802T120000000Z';
+
+      await fsp.writeFile(
+        path.join(backupDir, `myset.${ts}`),
+        [
+          'V2 type mode ctime mtime - size hash variant path',
+          'SOURCE /data',
+          'F 1000:1000:644 2024-08-02T12:00:00.000Z 2024-08-02T12:00:00.000Z - 10 hash1 0 "good.txt"',
+          'F 1000:1000:644 2024-08-02T12:00:00.000Z 2024-08-02T12:00:00.000Z - 20 hash2 0 "broken',
+        ].join('\n')
+      );
+
+      const log = new BackupLog({ root, setname: 'myset' });
+      const last = await log.getLastBackup();
+      assert.ok(last.F[path.join('/data', 'good.txt')]);
+      assert.equal(Object.keys(last.F).length, 1);
+    } finally {
+      await fsp.rm(root, { recursive: true, force: true });
+    }
+  });
 });
 
 // ---------------------------------------------------------------------------
