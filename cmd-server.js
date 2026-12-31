@@ -371,7 +371,7 @@ class BackupServer {
                   let output;
                   switch(entry.type) {
                     case 'SOURCE':
-                      output = `${entry.type} ${entry.root}`;
+                      output = `${entry.type} ${BackupLog.formatSourceRoot(entry.root)}`;
                       break;
                     default:
                       output = BackupLog.entryToString(entry);
