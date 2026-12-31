@@ -17,7 +17,7 @@ class Verify {
     accessKey && await target.login();
 
     // Verify the backup
-    await target.verify({ setname, compare, verbose, userid, when: when || 'current', compareWith });
+    await target.verify({ setname, compare, verbose, userid, when, compareWith });
 
     // logout
     accessKey && await target.logout();
