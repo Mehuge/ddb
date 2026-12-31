@@ -73,8 +73,12 @@ path component, not just a prefix.
 
 ### Shorthand — omitting the `**/` prefix
 
-When using `--exclude` / `--include` on the command line you can omit `**/`
-and ddb will infer it. The following are equivalent:
+Gitignore-style anchoring: a pattern with no path separator in it
+matches at any depth, root included. A trailing separator does not
+count — it just means "folders only", so `dist/` matches the contents
+of any `dist` folder. A pattern with a separator anywhere else
+(`src/*.log`, `src/dist/`) is anchored at the root of the source, as
+is a pattern starting with `/` or `./` (`/dist` is root-only).
 
 ```
 --exclude node_modules
@@ -141,8 +145,8 @@ ddb backup C:\Backups\MyBackup --set-name myproject --source . \
 | Goal | Pattern |
 |---|---|
 | Exclude a named folder at any depth | `--exclude '**/name'` |
-| Exclude a named folder only at root | `--exclude 'name'` |
-| Exclude all `.log` files | `--exclude '**/*.log'` |
+| Exclude a named folder only at root | `--exclude '/name'` |
+| Exclude all `.log` files | `--exclude '*.log'` |
 | Exclude `.git` but not `.gitignore` | `--exclude '**/.git'` |
 | Exclude `.git` and `.gitignore` etc. | `--exclude '**/.git*'` |
 | Exclude all hidden files/folders | `--exclude '**/.*'` |

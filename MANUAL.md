@@ -470,25 +470,28 @@ ddb list http://backuphost:4444/ --access-key=<key> --set-name myproject
 ## Include / Exclude Patterns
 
 `--include` and `--exclude` accept glob patterns, and follow exactly
-the same rules. A pattern with no path separator in it matches at any
-depth, root included. A pattern containing a separator is anchored at
-the root of the source.
+the same rules, gitignore-style. A pattern with no path separator in
+it matches at any depth, root included; a trailing separator does not
+count, it just means "folders only". A pattern containing a separator
+anywhere else (or starting with `/` or `./`) is anchored at the root
+of the source.
 
 | Pattern | Matches |
 |---|---|
 | `node_modules` | `node_modules` at any depth, and everything under it |
 | `*.log` | Any `.log` file at any depth |
 | `.git` | `.git` at any depth, and everything under it |
-| `dist/` | The contents of `dist` in the root of the source |
+| `dist/` | The contents of any `dist` folder, at any depth (`dist` itself is kept) |
 | `**/dist/` | The contents of any `dist` folder, at any depth |
 | `src/**` | Everything under `src/` |
 | `src/*.log` | `.log` files directly in `src/` only |
 
 So `--exclude .git` excludes nested repository folders (submodules,
-vendored checkouts) as well as the one at the root, while
-`--exclude dist/` only excludes the root `dist` — it contains a
-separator. Matching is by prefix, so `--exclude .git` also matches
-`.gitignore` — there is no implicit word boundary.
+vendored checkouts) as well as the one at the root, and
+`--exclude dist/` empties every `dist` folder wherever it sits.
+Matching is by whole path component, so `--exclude .git` does not
+match `.gitignore`, and `--exclude '*.log'` does not match
+`app.log.txt`. To anchor a bare name at the root, write `/dist`.
 
 Rules are evaluated in order. The last matching rule wins. There is an implicit
 `--include **` at the end (include everything not explicitly excluded).

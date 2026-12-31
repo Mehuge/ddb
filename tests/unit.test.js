@@ -86,6 +86,46 @@ describe('Filter', () => {
       assert.ok(!f.ignores('sub/a.txt'));
     });
 
+    it('trailing slash matches folder contents at any depth', () => {
+      const f = new Filter({ filters: ['-dist/'] });
+      assert.ok(!f.ignores('dist'), 'folder itself is kept');
+      assert.ok(f.ignores('dist/bundle.js'));
+      assert.ok(!f.ignores('a/dist'), 'nested folder itself is kept');
+      assert.ok(f.ignores('a/dist/bundle.js'));
+      assert.ok(!f.ignores('a/distx/bundle.js'));
+    });
+
+    it('pattern with a slash is anchored at the root', () => {
+      const f = new Filter({ filters: ['-src/*.log'] });
+      assert.ok(f.ignores('src/app.log'));
+      assert.ok(!f.ignores('a/src/app.log'));
+      assert.ok(!f.ignores('src/sub/app.log'));
+      const rootOnly = new Filter({ filters: ['-/dist'] });
+      assert.ok(rootOnly.ignores('dist/bundle.js'));
+      assert.ok(!rootOnly.ignores('a/dist/bundle.js'));
+    });
+
+    it('whole-component matching, no prefix matches', () => {
+      const f = new Filter({ filters: ['-*.log'] });
+      assert.ok(!f.ignores('app.log.txt'));
+      assert.ok(!f.ignores('sub/app.log.txt'));
+    });
+
+    it('regex metacharacters are literal', () => {
+      assert.ok(new Filter({ filters: ['-what?.txt'] }).ignores('what?.txt'));
+      assert.ok(!new Filter({ filters: ['-what?.txt'] }).ignores('whatx.txt'));
+      assert.ok(new Filter({ filters: ['-a+b'] }).ignores('a+b'));
+      assert.ok(!new Filter({ filters: ['-a+b'] }).ignores('aab'));
+      assert.ok(new Filter({ filters: ['-[abc]'] }).ignores('[abc]'));
+      assert.ok(!new Filter({ filters: ['-[abc]'] }).ignores('a'));
+    });
+
+    it('include rescues at any depth, last rule wins', () => {
+      const f = new Filter({ filters: ['-*.log', '+keep.log'] });
+      assert.ok(!f.ignores('sub/keep.log'));
+      assert.ok(f.ignores('sub/other.log'));
+    });
+
     it('directory exclude does not match longer names with same prefix', () => {
       const f = new Filter({ filters: ['-**/temp'] });
       assert.ok(f.ignores('temp'),              'exact dir entry');
