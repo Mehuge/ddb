@@ -429,10 +429,16 @@ describe('HashFileSystemV5 key logic', () => {
   });
 
   it('keyFromFile reconstructs the hash key from dir+filename', () => {
-    // dir = 'aa/bb' (or 'aa\\bb'), name = 'ccddeeff.512'
     const sep = require('path').sep;
-    const dir = `aa${sep}bb`;
-    const result = hfs.keyFromFile(dir, 'ccddeeff.512');
-    assert.equal(result, 'aabbccddeeff.0.512');
+    const rest = 'c'.repeat(60);
+    const result = hfs.keyFromFile(`aa${sep}bb`, `${rest}.512`);
+    assert.equal(result, `aabb${rest}.0.512`);
+  });
+
+  it('keyFromFile rejects files that are not well-formed blobs', () => {
+    const sep = require('path').sep;
+    assert.equal(hfs.keyFromFile(`aa${sep}bb`, 'stray.txt'), null);
+    assert.equal(hfs.keyFromFile('', 'stray.txt'), null);
+    assert.equal(hfs.keyFromFile(`aa${sep}bb`, `${'c'.repeat(60)}.512.ddb-partial-1`), null);
   });
 });
