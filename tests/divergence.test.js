@@ -118,7 +118,9 @@ describe('directory restore fidelity', () => {
       const r = runDdb(['restore', destTmp.dir, '--set-name=test', `--output=${restTmp.dir}`]);
       assert.equal(r.code, 0, `restore failed:\n${r.stderr}`);
       const stat = await fsp.stat(path.join(restTmp.dir, 'sub'));
-      assert.equal(stat.mode & 0o777, 0o750);
+      // Windows has no POSIX mode bits: chmod/stat report 0o666
+      // regardless, so only the mtime half is meaningful there.
+      if (process.platform !== 'win32') assert.equal(stat.mode & 0o777, 0o750);
       assert.equal(Math.floor(stat.mtimeMs / 1000), Math.floor(when.getTime() / 1000));
     } finally {
       await srcTmp.cleanup(); await destTmp.cleanup(); await restTmp.cleanup();
