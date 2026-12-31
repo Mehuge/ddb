@@ -112,7 +112,9 @@ ddb backup C:\Backups\MyBackup --set-name myproject --source . --verbose
 
 ### `verify` — Verify backup integrity
 
-Checks that all hashes referenced in a backup log exist in the backup store.
+Checks that all hashes referenced in a backup log exist in the backup store and still
+inflate to their hash. Prints `Verified N files, M bad.` per instance and exits
+non-zero if anything is missing or corrupt (fsck likewise for damaged/missing blobs).
 
 ```
 ddb verify <destination> [options]
@@ -148,8 +150,8 @@ Note: `--compare-with` implies `--compare` — you don't need to specify both.
 
 | Option | Description |
 |---|---|
-| `--set-name <name>` | Verify a specific backup set. Omit to verify all sets. |
-| `--when <timestamp>` | Verify a specific instance. Omit for current (most recent). |
+| `--set-name <name>` | Verify a specific backup set (its current instance, or `--when`). |
+| `--when <timestamp>` / `--when current` | Verify that instance in **every** set. Without `--set-name` or `--when`, verify is a whole-store fsck. A `--when` no set has is an error. |
 | `--compare` | Compare backed-up files byte-for-byte with originals. |
 | `--compare-with <path>` | Compare against a specific folder instead of the original source. Implies `--compare`. |
 | `--verbose` | Print status of each file. |
@@ -266,14 +268,19 @@ ddb rm <destination> [options] <path> [<path> ...]
 ddb rm C:\Backups\MyBackup --set-name myproject --dry-run README.md
 ```
 
-**Remove a file from all instances, with per-entry confirmation:**
-```
-ddb rm C:\Backups\MyBackup --set-name myproject README.md
-```
+`rm` **previews by default** (like `clean`): bare `rm` and `--dry-run` print
+`WOULD REMOVE ...` lines and change nothing. There is no per-entry prompt;
+the preview is the check and `--yes` is the commitment.
 
-**Remove without prompting:**
+**Remove a file from all instances:**
 ```
 ddb rm C:\Backups\MyBackup --set-name myproject --yes README.md
+```
+
+**Remove from the newest instance only** (`current` is refreshed from it;
+older instances keep the entry):
+```
+ddb rm C:\Backups\MyBackup --set-name myproject --when current --yes README.md
 ```
 
 **Remove all `.log` files across all instances using a glob:**
@@ -288,7 +295,7 @@ ddb rm C:\Backups\MyBackup --set-name myproject --when 20240815T120000Z --yes RE
 
 **After removing entries, clean up orphaned hashes:**
 ```
-ddb clean C:\Backups\MyBackup --verbose
+ddb clean C:\Backups\MyBackup --yes
 ```
 
 #### rm options
@@ -296,9 +303,9 @@ ddb clean C:\Backups\MyBackup --verbose
 | Option | Description |
 |---|---|
 | `--set-name <name>` | Scope to a specific backup set. |
-| `--when <timestamp>` | Operate on a specific instance only. Omit to process all instances. |
-| `--yes` | Remove without prompting for confirmation. |
-| `--dry-run` | Show what would be removed without making any changes. |
+| `--when <timestamp>` | Operate on that instance in every set. `--when current` is the newest instance per set. Omit to process all instances. |
+| `--yes` | Actually remove. Without it, `rm` only previews. |
+| `--dry-run` | Explicit preview. `--yes --dry-run` together is an error. |
 | `--verbose` | Print each entry as it is removed. |
 
 ---
@@ -312,14 +319,16 @@ hashes that are no longer referenced by any backup instance.
 ddb clean <destination> [options]
 ```
 
-**Clean a destination:**
+`clean` **previews by default**: bare `clean` and `--dry-run` print
+`WOULD REMOVE ...` lines and delete nothing. Only `--yes` deletes.
+Files in `files.db` that are not well-formed blobs are reported `KEEP`
+and left alone, and clean refuses to run at all if any index is corrupt
+or a backup is running.
+
+**Preview, then clean a destination:**
 ```
 ddb clean C:\Backups\MyBackup
-```
-
-**Verbose (shows each hash being removed):**
-```
-ddb clean C:\Backups\MyBackup --verbose
+ddb clean C:\Backups\MyBackup --yes
 ```
 
 ---
@@ -333,6 +342,11 @@ ddb cat <destination> --set-name <name> <path-in-backup>
 ```
 ddb cat C:\Backups\MyBackup --set-name myproject src/index.js
 ```
+
+Multiple paths are printed in argument order, binary-safe. `--set-name`
+defaults to `default` and `--when` to `current`. A missing or corrupt
+blob reports `MISSING`/`CORRUPT` on stderr and exits non-zero; genuine
+content already streamed to stdout stands.
 
 ---
 
@@ -355,7 +369,15 @@ ddb server --config /etc/ddb/server.config
 ddb server --dest C:\Backups\MyBackup --port 4444 --http
 ```
 
-**Server config file format** (`server.config`):
+**Authentication is required.** The server reads `auth.json` from the backup
+destination folder and **refuses to start** if it is missing, malformed, has
+no keys, or any key lacks a safe `userid` and a non-empty `allow` list
+(exact addresses, CIDR ranges, or `*`). There is no unauthenticated mode:
+if you ran an open server before, create `auth.json` before upgrading and
+give clients `--access-key`. Uploads are hash-checked by the server before
+they are stored, so a corrupt or aborted upload cannot poison a hash.
+
+**auth.json format** (in the destination folder):
 ```json
 {
   "keys": {
@@ -447,6 +469,16 @@ ddb restore http://backuphost:4444/ --access-key=<key> --set-name myproject --ou
 **Remote list:**
 ```
 ddb list http://backuphost:4444/ --access-key=<key> --set-name myproject
+```
+
+**Remote cat / rm / clean** (rm and clean preview by default, `--yes` commits;
+rm is scoped to your userid):
+```
+ddb cat   http://backuphost:4444/ --access-key=<key> --set-name myproject src/index.js
+ddb rm    http://backuphost:4444/ --access-key=<key> --set-name myproject README.md
+ddb rm    http://backuphost:4444/ --access-key=<key> --set-name myproject --yes README.md
+ddb clean http://backuphost:4444/ --access-key=<key>
+ddb clean http://backuphost:4444/ --access-key=<key> --yes
 ```
 
 ---

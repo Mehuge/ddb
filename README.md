@@ -116,7 +116,7 @@ The concept of full, differential or incremental backups doesn't make sense in t
 
 Managing increments
 ==
-Because of the nature of the backup format, the hash based file system that is used to store files, managing increments is really simple, for instance to remove the first backup, just delete its index, don't need to merge it with the next increment. Once an increment or increments have been removed, then run a `clean` on the filesystem which will check all the hashs still in use by increments, and remove ones that are no longer referenced. This can be done separately from the removal of the increment.
+Because of the nature of the backup format, the hash based file system that is used to store files, managing increments is really simple, for instance to remove the first backup, just delete its index, don't need to merge it with the next increment. Once an increment or increments have been removed, then run a `clean` on the filesystem which will check all the hashs still in use by increments, and remove ones that are no longer referenced (`clean` previews by default; add `--yes` to actually delete, same for `rm`). This can be done separately from the removal of the increment.
 
 **File System**
 
@@ -157,7 +157,7 @@ The filesystem is implemented in the `BackupFileSystem` class. The filesystem ha
 - [ ] --move-set move a backup set from one backup destination to another.
 - [ ] --archive archive a backup destination
 - [ ] `ddb cp` command, copy files matching wildcard from a backup instance
-- [ ] `ddb cat` like cp but to standard output.
+- [x] `ddb cat` like cp but to standard output.
 - [ ] `ddb search` search for a file matching pattern
 - [ ] Make `--fast` the default for local backups. Add `--no-fast` to disable.
 - [ ] Add option to remove a file from a backup set (and all its instances) `ddb rm`

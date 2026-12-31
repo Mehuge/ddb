@@ -119,4 +119,89 @@ describe('remote backup via HTTP server', () => {
     assert.ok(r.stderr.includes('403') || r.stderr.includes('not allowed') || r.stderr.includes('Access'),
       `Expected auth error in stderr:\n${r.stderr}`);
   });
+
+  it('remote cat streams files in argument order', () => {
+    const r = runDdb(['cat', dest(), authArg, '--set-name=e2e', 'data/sample.txt', 'README.md']);
+    assert.equal(r.code, 0, `remote cat failed:\n${r.stderr}`);
+    assert.equal(r.stdout, FIXTURE_FILES['data/sample.txt'] + FIXTURE_FILES['README.md']);
+    assert.notEqual(
+      runDdb(['cat', dest(), authArg, '--set-name=e2e', 'nope.txt']).code, 0);
+  });
+
+  it('remote rm previews by default and removes under --yes', () => {
+    const preview = runDdb(['rm', dest(), authArg, '--set-name=e2e', 'data/empty.txt']);
+    assert.equal(preview.code, 0, `remote rm preview failed:\n${preview.stderr}`);
+    assert.ok(preview.stdout.includes('WOULD REMOVE'), preview.stdout);
+    const removed = runDdb(['rm', dest(), authArg, '--set-name=e2e', '--yes', 'data/empty.txt']);
+    assert.equal(removed.code, 0, `remote rm failed:\n${removed.stderr}`);
+    const list = runDdb(['list', dest(), authArg, '--set-name=e2e', '--when=current']);
+    assert.ok(!list.stdout.includes('empty.txt'), 'empty.txt should be removed remotely');
+  });
+
+  it('remote clean previews by default and deletes under --yes', async () => {
+    // The rm above orphaned empty.txt's blob.
+    const preview = runDdb(['clean', dest(), authArg]);
+    assert.equal(preview.code, 0, `remote clean preview failed:\n${preview.stderr}`);
+    assert.ok(preview.stdout.includes('WOULD REMOVE'), preview.stdout);
+    const cleaned = runDdb(['clean', dest(), authArg, '--yes']);
+    assert.equal(cleaned.code, 0, `remote clean failed:\n${cleaned.stderr}`);
+    assert.ok(cleaned.stdout.includes('Cleaned 1'), cleaned.stdout);
+  });
+
+  it('there is no unauthenticated /dump endpoint', async () => {
+    const http = require('http');
+    const status = await new Promise((resolve, reject) => {
+      http.get(`http://localhost:${PORT}/dump`, res => {
+        res.resume();
+        res.on('end', () => resolve(res.statusCode));
+      }).on('error', reject);
+    });
+    assert.equal(status, 403);
+  });
+
+  it('corrupt upload is refused and does not poison the hash', async () => {
+    const http = require('http');
+    const crypto = require('crypto');
+    const zlib = require('zlib');
+    function request(options, body) {
+      return new Promise((resolve, reject) => {
+        const req = http.request(options, res => {
+          const chunks = [];
+          res.on('data', chunk => chunks.push(chunk));
+          res.on('end', () => resolve({
+            status: res.statusCode,
+            statusMessage: res.statusMessage,
+            headers: res.headers,
+            body: Buffer.concat(chunks).toString(),
+          }));
+        });
+        req.on('error', reject);
+        if (body) req.write(body);
+        req.end();
+      });
+    }
+    const login = await request(
+      { host: 'localhost', port: PORT, path: '/auth/login', method: 'POST' }, ACCESS_KEY);
+    assert.equal(login.status, 200);
+    const token = login.headers['x-ddb-token'] || login.statusMessage;
+    const content = Buffer.from('upload me properly\n');
+    const hash = crypto.createHash('sha256').update(content).digest('hex');
+    const bad = await request({
+      host: 'localhost', port: PORT, method: 'POST',
+      path: `/fs/put/${hash}/${content.length}`,
+      headers: { Authorization: `token ${token}` },
+    }, zlib.gzipSync('different content entirely\n'));
+    assert.notEqual(bad.status, 200, 'corrupt upload should be refused');
+    const has = await request({
+      host: 'localhost', port: PORT, path: `/fs/has/${hash}.0.${content.length}`,
+      headers: { Authorization: `token ${token}` },
+    });
+    assert.equal(has.status, 404, 'refused upload must not leave a blob');
+    const good = await request({
+      host: 'localhost', port: PORT, method: 'POST',
+      path: `/fs/put/${hash}/${content.length}`,
+      headers: { Authorization: `token ${token}` },
+    }, zlib.gzipSync(content));
+    assert.equal(good.status, 200, `good upload failed: ${good.body}`);
+  });
 });
