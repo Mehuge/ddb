@@ -7,15 +7,15 @@ class Rm {
     const opts = (new BackupOptions({ /* when: 'current' */ })).parse(args);
 
     // Configure backup from options
-    const { fast, fstype, verbose, destination, setname, when, accessKey, dryRun, yes } = opts;
-    const target = new BackupTarget({ destination, fast, fstype, verbose , accessKey});
+    const { fstype, verbose, destination, setname, when, accessKey, dryRun, yes, userid } = opts;
+    const target = new BackupTarget({ destination, fstype, verbose , accessKey});
     await target.connect(false);
 
     // login
     accessKey && await target.login();
 
     // Rm
-    await target.rm({ setname, when, verbose, dryRun, yes }, opts.args);
+    await target.rm({ setname, when, verbose, dryRun, yes, userid }, opts.args);
 
     // logout
     accessKey && await target.logout();

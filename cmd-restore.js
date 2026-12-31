@@ -8,7 +8,7 @@ class Restore {
 		const opts = (new BackupOptions({ setname: 'default', sources: [] })).parse(args);
 
 		// Configure backup from options
-    const { destination, verbose, setname, when, filter, output, force, accessKey } = opts;
+    const { destination, verbose, setname, when, filter, output, force, accessKey, userid } = opts;
 		const target = new BackupTarget({ destination, verbose, accessKey });
 		await target.connect();
 
@@ -16,7 +16,7 @@ class Restore {
     accessKey && await target.login();
 
 		// Start the restore
-		await target.restore({ setname, when, filter, output, force, verbose });
+		await target.restore({ setname, when, filter, output, force, verbose, userid });
 
     // logout
     accessKey && await target.logout();

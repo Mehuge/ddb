@@ -11,12 +11,12 @@ class Backup {
       setname: 'default',
       sources: [],
       backup: true,
-      config: await BackupOptions.loadConfig("backup"),
+      config: await BackupOptions.loadConfig("backup", BackupOptions.configPathFromArgs(args)),
     })).parse(args);
 
     // Configure backup from options
-    const { setname, sources, backup, verify, compare, fast, fstype, verbose, terse, destination, accessKey, checkHash } = opts;
-    const target = new BackupTarget({ destination, fast, fstype, verbose, accessKey });
+    const { setname, sources, backup, verify, compare, fstype, verbose, terse, destination, accessKey, checkHash } = opts;
+    const target = new BackupTarget({ destination, fstype, verbose, accessKey });
     await target.connect(opts.backup);
 
     // login
@@ -24,7 +24,7 @@ class Backup {
 
     // Clean backup destination
     if (opts.clean) {
-      await target.clean();
+      await target.clean({ yes: opts.yes, dryRun: opts.dryRun });
     }
 
     // Setup backup set
@@ -35,7 +35,7 @@ class Backup {
         (source => new BackupSource({
           src: source.src,
           filters: [...opts.filter.filters, ...source.filters],
-          subdirs: source.subdirs,
+          subdirs: [...opts.filter.subdirs, ...source.subdirs],
           verbose,
           terse,
           checkHash

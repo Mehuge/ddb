@@ -10,7 +10,7 @@ class BackupServer {
 
     // Configure backup from options
     const { destination, verbose } = opts;
-    const target = new BackupTarget({ destination, fast: true, verbose, fstype: 'hash-v5' });
+    const target = new BackupTarget({ destination, verbose, fstype: 'hash-v5' });
     await target.connect(true);
 
     const port = opts.port || 4444;

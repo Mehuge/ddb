@@ -287,3 +287,180 @@ describe('auth fail-closed', () => {
     }
   });
 });
+
+describe('bug fixes 2026-12-31', () => {
+  let src, dest, cleanup;
+  before(async () => {
+    const srcTmp = await makeTmpDir('bug-src');
+    const destTmp = await makeTmpDir('bug-dest');
+    src = srcTmp.dir; dest = destTmp.dir;
+    cleanup = async () => { await srcTmp.cleanup(); await destTmp.cleanup(); };
+    await writeFixtures(src, {
+      'top.txt': 'top\n',
+      'sub/inside.txt': 'inside\n',
+      'other/outside.txt': 'outside\n',
+    });
+  });
+  after(() => cleanup());
+
+  it('--comment writes the comment, not # undefined', async () => {
+    await backupOk(dest, src, 'commented', ['--comment', 'Before refactor']);
+    const index = await fsp.readFile(
+      path.join(dest, 'backups', 'commented.current'), 'utf8');
+    assert.ok(index.includes('# Before refactor\n'), index);
+    assert.ok(!index.includes('# undefined'), index);
+  });
+
+  it('global --subdir applies to every source', async () => {
+    const src2Tmp = await makeTmpDir('bug-src2');
+    try {
+      await writeFixtures(src2Tmp.dir, {
+        'top2.txt': 'top2\n', 'sub/inside2.txt': 'inside2\n',
+      });
+      const r = runDdb(['backup', dest, '--set-name=globalsub',
+        '--subdir', 'sub', `--source=${src}`, `--source=${src2Tmp.dir}`]);
+      assert.equal(r.code, 0, r.stdout + r.stderr);
+      const list = runDdb(['list', dest, '--set-name=globalsub', '--when=current']);
+      assert.ok(list.stdout.includes('sub/inside.txt'), list.stdout);
+      assert.ok(list.stdout.includes('sub/inside2.txt'), list.stdout);
+      assert.ok(!list.stdout.includes('top.txt'), list.stdout);
+      assert.ok(!list.stdout.includes('other/outside.txt'), list.stdout);
+    } finally { await src2Tmp.cleanup(); }
+  });
+
+  it('--subdir escaping the source is refused', async () => {
+    const r = runDdb(['backup', dest, '--set-name=escape',
+      `--source=${src}`, '--subdir', '../outside']);
+    assert.notEqual(r.code, 0);
+    assert.ok((r.stdout + r.stderr).includes('outside the source'),
+      r.stdout + r.stderr);
+  });
+
+  it('--userid scopes restore, cat and rm', async () => {
+    await backupOk(dest, src, 'userset');
+    const userDir = path.join(dest, 'backups', 'alice');
+    await fsp.mkdir(userDir, { recursive: true });
+    for (const name of await fsp.readdir(path.join(dest, 'backups'))) {
+      if (name.startsWith('userset.')) {
+        await fsp.rename(path.join(dest, 'backups', name),
+          path.join(userDir, name));
+      }
+    }
+    const cat = runDdb(['cat', dest, '--set-name=userset',
+      '--userid=alice', 'top.txt']);
+    assert.equal(cat.code, 0, cat.stdout + cat.stderr);
+    assert.equal(cat.stdout, 'top\n');
+    const outTmp = await makeTmpDir('bug-out');
+    try {
+      const restore = runDdb(['restore', dest, '--set-name=userset',
+        '--userid=alice', `--output=${outTmp.dir}`]);
+      assert.equal(restore.code, 0, restore.stdout + restore.stderr);
+      assert.equal(await fsp.readFile(
+        path.join(outTmp.dir, 'top.txt'), 'utf8'), 'top\n');
+    } finally { await outTmp.cleanup(); }
+    const rm = runDdb(['rm', dest, '--set-name=userset',
+      '--userid=alice', 'top.txt']);
+    assert.equal(rm.code, 0, rm.stdout + rm.stderr);
+    assert.ok(rm.stdout.includes('top.txt'), rm.stdout);
+  });
+
+  it('backup --clean --yes actually cleans', async () => {
+    await backupOk(dest, src, 'cleanme');
+    const orphanDir = path.join(dest, 'files.db', 'aa', 'bb');
+    await fsp.mkdir(orphanDir, { recursive: true });
+    const orphan = path.join(orphanDir, `${'a'.repeat(60)}.123`);
+    await fsp.writeFile(orphan, 'orphan');
+    const r = runDdb(['backup', dest, '--set-name=cleanme',
+      `--source=${src}`, '--clean', '--yes']);
+    assert.equal(r.code, 0, r.stdout + r.stderr);
+    await assert.rejects(fsp.stat(orphan), /ENOENT/);
+  });
+
+  it('--older-than and --fast are refused, not ignored', async () => {
+    for (const flag of [['--older-than', '7d'], ['--fast']]) {
+      const r = runDdb(['backup', dest, '--set-name=x',
+        `--source=${src}`, ...flag]);
+      assert.notEqual(r.code, 0, flag.join(' '));
+    }
+  });
+
+  it('verify --compare: missing blob is MISSING, missing original DELETED', async () => {
+    await backupOk(dest, src, 'compareme');
+    const blobs = await blobFiles(dest);
+    let victim = null;
+    for (const blob of blobs) {
+      try {
+        if (zlib.gunzipSync(await fsp.readFile(blob)).toString() == 'top\n') {
+          victim = blob;
+        }
+      } catch {}
+    }
+    assert.ok(victim, 'blob for top.txt not found');
+    await fsp.unlink(victim);
+    const missing = runDdb(['verify', dest, '--set-name=compareme', '--compare']);
+    assert.notEqual(missing.code, 0);
+    assert.ok(missing.stdout.includes('MISSING'), missing.stdout);
+    assert.ok(!missing.stdout.includes('DELETED'), missing.stdout);
+    await backupOk(dest, src, 'compareme');
+    await fsp.unlink(path.join(src, 'other', 'outside.txt'));
+    const deleted = runDdb(['verify', dest, '--set-name=compareme', '--compare']);
+    assert.notEqual(deleted.code, 0);
+    assert.ok(deleted.stdout.includes('DELETED'), deleted.stdout);
+  });
+});
+
+describe('.ddb.json backup config', () => {
+  let work, cleanup;
+  before(async () => {
+    const tmp = await makeTmpDir('cfg');
+    work = tmp.dir; cleanup = tmp.cleanup;
+    await writeFixtures(work, {
+      'src/a.txt': 'alpha\n', 'src/skip.log': 'skip\n',
+      'src/sub/b.txt': 'beta\n', 'other/c.txt': 'gamma\n',
+    });
+    await fsp.writeFile(path.join(work, '.ddb.json'), JSON.stringify({
+      destination: 'dest', setname: 'cfgset',
+      sources: [{ src: 'src', filters: ['-*.log'] }],
+      filters: ['-sub'],
+    }));
+  });
+  after(() => cleanup());
+
+  it('auto-reads .ddb.json in cwd', async () => {
+    const r = runDdb(['backup'], { cwd: work });
+    assert.equal(r.code, 0, r.stdout + r.stderr);
+    const index = await fsp.readFile(
+      path.join(work, 'dest', 'backups', 'cfgset.current'), 'utf8');
+    assert.ok(index.includes('"a.txt"'), index);
+    assert.ok(!index.includes('skip.log'), index);
+    assert.ok(!index.includes('b.txt'), index);
+  });
+
+  it('--config names an alternate file; CLI flags override', async () => {
+    await fsp.writeFile(path.join(work, 'alt.json'), JSON.stringify({
+      destination: 'dest-alt', setname: 'altset', source: 'src',
+    }));
+    const r = runDdb(['backup', '--config', 'alt.json',
+      '--set-name=cliset', `--source=${path.join(work, 'other')}`],
+      { cwd: work });
+    assert.equal(r.code, 0, r.stdout + r.stderr);
+    const index = await fsp.readFile(
+      path.join(work, 'dest-alt', 'backups', 'cliset.current'), 'utf8');
+    assert.ok(index.includes('"c.txt"'), index);
+    assert.ok(!index.includes('"a.txt"'), index);
+  });
+
+  it('missing explicit --config and invalid config are loud', async () => {
+    const missing = runDdb(['backup', '--config', 'nope.json'], { cwd: work });
+    assert.notEqual(missing.code, 0);
+    await fsp.writeFile(path.join(work, 'bad.json'), '{not json');
+    const bad = runDdb(['backup', '--config', 'bad.json'], { cwd: work });
+    assert.notEqual(bad.code, 0);
+    assert.ok((bad.stdout + bad.stderr).includes('invalid JSON'),
+      bad.stdout + bad.stderr);
+    await fsp.writeFile(path.join(work, 'bad2.json'),
+      JSON.stringify({ sources: 'src' }));
+    const bad2 = runDdb(['backup', '--config', 'bad2.json'], { cwd: work });
+    assert.notEqual(bad2.code, 0);
+  });
+});

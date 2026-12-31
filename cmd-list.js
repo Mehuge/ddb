@@ -7,8 +7,8 @@ class List {
     const opts = (new BackupOptions()).parse(args);
 
     // Configure backup from options
-    const { fast, fstype, verbose, destination, filter, setname, when, accessKey, userid, since, sources } = opts;
-    const target = new BackupTarget({ destination, fast, fstype, verbose , accessKey});
+    const { fstype, verbose, destination, filter, setname, when, accessKey, userid, since, sources } = opts;
+    const target = new BackupTarget({ destination, fstype, verbose , accessKey});
     await target.connect(false);
 
     // login

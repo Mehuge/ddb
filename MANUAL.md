@@ -81,10 +81,31 @@ ddb backup C:\Backups\MyBackup --set-name myproject --source . --compare
 ddb backup C:\Backups\MyBackup --set-name myproject --source . --comment "Before refactor"
 ```
 
-**Fast mode** (skips hash-collision byte-compare, fine for hash-v5 destinations):
+**Backup from a config file:** `backup` reads `.ddb.json` in the
+current directory when present, so a bare `ddb backup` can be the
+whole job. `--config <path>` names a different file. Command-line
+flags override the config: destination and `--set-name` replace,
+the first `--source` replaces the configured sources, and global
+`--exclude`/`--include`/`--subdir` add to the configured globals.
+A missing explicit `--config` file or an invalid config is an
+error, never silently ignored.
+```json
+{
+  "destination": "C:\\Backups\\MyBackup",
+  "setname": "myproject",
+  "sources": [
+    { "src": "C:\\Dev\\project-a", "filters": ["-node_modules"] },
+    { "src": "C:\\Dev\\project-b", "subdirs": ["src"] }
+  ],
+  "filters": ["-.git"],
+  "subdirs": []
+}
 ```
-ddb backup C:\Backups\MyBackup --set-name myproject --source . --fast
-```
+Fields: `destination`, `setname`, `sources` (each `src` with
+optional `subdirs`/`filters`), `source` (single-source fallback),
+and global `subdirs`/`filters`. Filter strings carry their sign:
+`-pattern` excludes, `+pattern` includes. Relative paths resolve
+against the current directory.
 
 **Verbose output** (shows each file as it is backed up):
 ```
@@ -95,12 +116,12 @@ ddb backup C:\Backups\MyBackup --set-name myproject --source . --verbose
 
 | Option | Description |
 |---|---|
+| `--config <path>` | Backup config file (default: `.ddb.json` in cwd when present). |
 | `--source <path>` / `--from <path>` | Source path to back up. Repeat for multiple sources. |
 | `--set-name <name>` | Name for this backup set. Default: `default`. |
 | `--exclude <pattern>` | Exclude files/folders matching pattern. |
 | `--include <pattern>` | Include files/folders matching pattern (overrides a preceding exclude). |
-| `--subdir <path>` | Only back up a specific sub-directory of the source. |
-| `--fast` | Skip byte-for-byte hash collision check (recommended for hash-v5). |
+| `--subdir <path>` | Only back up a specific sub-directory of the source. Before any `--source` it applies to every source; after a `--source`, to that source only. Must stay inside the source. |
 | `--verify` | Verify backup integrity after completing. |
 | `--compare` | Verify and compare backed-up files against originals (implies `--verify`). |
 | `--comment <text>` | Attach a comment to this backup instance. |
@@ -355,15 +376,6 @@ content already streamed to stdout stands.
 Serves a backup destination over HTTP or HTTPS so remote clients can backup/restore
 over the network.
 
-```
-ddb server --config <path-to-config>
-```
-
-**Start a server using a config file:**
-```
-ddb server --config /etc/ddb/server.config
-```
-
 **Start a server with options on the command line:**
 ```
 ddb server --dest C:\Backups\MyBackup --port 4444 --http
@@ -432,7 +444,6 @@ Note: `--cert` implies `--https`, so both do not need to be specified together.
 
 | Option | Description |
 |---|---|
-| `--config <path>` | Path to server config file. |
 | `--dest <path>` | Backup destination folder. |
 | `--port <n>` | Port to listen on. Default: `4444`. |
 | `--bind <address>` | Address to bind to. Default: all interfaces. |
@@ -446,7 +457,7 @@ Note: `--cert` implies `--https`, so both do not need to be specified together.
 
 Start a server on the backup host:
 ```
-ddb server --config server.config
+ddb server /mnt/backup --port 4444 --http
 ```
 
 Then on the client, use `http://hostname:port/` as the destination and supply the access key:
